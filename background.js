@@ -5,10 +5,10 @@
 const CFG = {
   minListings: 20,      // płynność: ofert sprzedaży na Buff
   minProfit: 0.05,      // zysk netto po opłacie Buff
-  maxProfit: 0.5,       // powyżej 50% to prawie zawsze błąd danych (martwe naklejki), nie okazja
+  maxProfit: 0.25,      // zasada Michała: powyżej 25% to nierealne, nie pokazuj wcale (ani Discord, ani CRM)
   minPunkty: 10,        // wykres Buff musi mieć min. 10 punktów z 30 dni (realne transakcje), inaczej nie wysyłam
   buffFee: 0.025,       // opłata sprzedawcy Buff
-  minUsd: 1,            // najtańsza oferta CSFloat od $1
+  minUsd: 10,           // zasada Michała: tylko przedmioty od $10
   spike: 1.2,           // Buff teraz > 120% mediany z wykresu = podejrzany skok
   maxBuffPages: 150,    // 80 przedmiotów na stronę
   maxLive: 20,          // ile przedmiotów na skan sprawdzam na żywo (CSFloat + wykres Buff)
@@ -175,6 +175,7 @@ async function skan() {
       if (!cfLow) continue;
 
       const zysk = (w.ref / cny) * (1 - CFG.buffFee) / cfLow - 1;
+      if (zysk > CFG.maxProfit || cfLow < CFG.minUsd) { delete crm[k.n]; await set({ crm }); continue; } // nierealne albo za tanie: nie pokazuj
       const wpis = {
         ...(stary || { status: 'nowy', notatka: '', dodano: Date.now() }),
         n: k.n, id: k.id, listingi: k.listingi, cfUsd: cfLow,

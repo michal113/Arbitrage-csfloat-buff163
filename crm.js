@@ -9,6 +9,7 @@ async function rysuj() {
   const { crm = {}, logi = [], ostatni, nastepny, webhook = '' } = await chrome.storage.local.get(null);
   const ukryj = $('ukryj').checked;
   const wiersze = Object.values(crm)
+    .filter(w => w.zysk <= 0.25 && w.cfUsd >= 10) // zasady Michała: >25% nierealne, tylko od $10
     .filter(w => !ukryj || (w.status !== 'odrzucony' && (w.zysk >= 0.05 || w.status !== 'nowy')))
     .sort((a, b) => b.zysk - a.zysk);
   $('lista').innerHTML = wiersze.map(w => `

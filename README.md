@@ -1,6 +1,6 @@
 # CRM arbitraż CSFloat → Buff163
 
-Rozszerzenie Edge. Co 150-210 min szuka płynnych skinów, które da się kupić na CSFloat i sprzedać na Buff163 z zyskiem netto powyżej 5% (po 2,5% opłaty Buff). Okazje idą na Discorda (#arbitraż) jako link do wyszukiwania na CSFloat posortowanego po najniższej cenie. Lista i statusy są na stronie CRM (klik w ikonę rozszerzenia).
+Rozszerzenie Edge. Co 150-210 min szuka płynnych skinów, które da się kupić na CSFloat i sprzedać na Buff163 z zyskiem netto od 5% do 25% (po 2,5% opłaty Buff; powyżej 25% to nierealne, nie pokazuje), tylko przedmioty od $10. Okazje idą na Discorda (#arbitraż) jako link do wyszukiwania na CSFloat posortowanego po najniższej cenie. Lista i statusy są na stronie CRM (klik w ikonę rozszerzenia).
 
 Jak liczy:
 1. Buff: lista przedmiotów posortowana po liczbie ofert sprzedaży, aż do 20 ofert (płynność).
