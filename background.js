@@ -15,7 +15,8 @@ const CFG = {
   everyMin: [150, 210],
   buffGap: [3000, 6000],      // przerwy między zapytaniami do Buff
   csfloatGap: [15000, 30000], // przerwy między zapytaniami do CSFloat (ochrona przed banem)
-  csfloatBackoffMin: 180      // po 429 z CSFloat: żadnych zapytań do CSFloat przez 3 h
+  csfloatBackoffMin: 180,     // po 429 bez nagłówka resetu: żadnych zapytań do CSFloat przez 3 h
+  csfloatZapas: 50            // gdy limit CSFloat spadnie poniżej 50, czekam do jego odnowienia
 };
 
 const sl = ms => new Promise(r => setTimeout(r, ms));
@@ -61,6 +62,10 @@ async function buff(path) {
 
 async function csfloatNajtanszy(name) {
   const r = await fetch(`https://csfloat.com/api/v1/listings?market_hash_name=${encodeURIComponent(name)}&sort_by=lowest_price&type=buy_now&limit=3`, { credentials: 'include' });
+  // Limit CSFloat (200 na okno) jest wspólny z Twoim przeglądaniem: zostawiam zapas CFG.csfloatZapas.
+  const zostalo = +(r.headers.get('x-ratelimit-remaining') ?? 999);
+  const reset = +r.headers.get('x-ratelimit-reset') * 1000 || Date.now() + CFG.csfloatBackoffMin * 60e3;
+  if (r.status === 429 || zostalo < CFG.csfloatZapas) await set({ csfloatBlokada: reset + 60e3 });
   if (r.status === 429) throw new Error('CSFLOAT_429');
   if (!r.ok) throw new Error('CSFloat HTTP ' + r.status);
   const j = await r.json();
@@ -68,13 +73,19 @@ async function csfloatNajtanszy(name) {
   return arr.length ? arr[0].price / 100 : null;
 }
 
-// Wykres Buff: mediana i skok. ref = ostrożna cena sprzedaży (niższa z teraz i mediany).
-function analizaWykresu(hist, teraz) {
-  const p = hist.map(x => +x[1]).filter(x => x > 0).sort((a, b) => a - b);
-  if (p.length < 5) return { mediana: null, skok: false, ref: teraz };
-  const mediana = p[p.length >> 1];
-  const skok = teraz > mediana * CFG.spike || p[p.length - 1] > mediana * 1.5;
-  return { mediana, skok, ref: Math.min(teraz, mediana) };
+// Wykres Buff = ceny transakcji co 12 h z 30 dni (pojedyncze drogie sprzedaże z naklejkami to szum, stąd mediany).
+// Skok: cena teraz > 120% mediany albo mediana z ostatnich 3 dni różni się od wcześniejszej o ponad 30%.
+// ref = ostrożna cena sprzedaży na Buff (niższa z teraz i mediany).
+const med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
+function analizaWykresu(hist, teraz, now = Date.now()) {
+  const pts = hist.filter(x => x[1] > 0);
+  if (pts.length < 10) return { mediana: null, ruch: 0, skok: false, ref: teraz };
+  const mediana = med(pts.map(x => x[1]));
+  const swieze = med(pts.filter(x => now - x[0] < 3 * 86400e3).map(x => x[1]));
+  const wczesniej = med(pts.filter(x => now - x[0] >= 3 * 86400e3).map(x => x[1]));
+  const ruch = swieze && wczesniej ? swieze / wczesniej - 1 : 0;
+  const skok = teraz > mediana * CFG.spike || Math.abs(ruch) > 0.3;
+  return { mediana, ruch, skok, ref: Math.min(teraz, mediana) };
 }
 
 let trwa = false;
@@ -82,7 +93,14 @@ async function skan() {
   if (trwa) return;
   trwa = true;
   const start = Date.now();
+  let za; // minuty do następnego skanu (domyślnie losowo 150-210)
   try {
+    // Limit CSFloat wyczerpany: bez sensu męczyć Buff, skan zaraz po odnowieniu limitu.
+    const blokada = (await get('csfloatBlokada')) || 0;
+    if (Date.now() < blokada) {
+      za = (blokada - Date.now()) / 60e3 + los([5, 15]);
+      return log('CSFloat: limit prawie wyczerpany, skan przełożony na ' + new Date(Date.now() + za * 60e3).toLocaleTimeString('pl-PL'));
+    }
     const [cf, fx] = await Promise.all([
       fetch('https://prices.csgotrader.app/latest/csfloat.json').then(r => r.json()),
       fetch('https://prices.csgotrader.app/latest/exchange_rates.json').then(r => r.json())
@@ -116,28 +134,22 @@ async function skan() {
 
     // 2. Na żywo: wykres Buff + najtańsza oferta CSFloat, tylko kilkanaście sztuk, powoli.
     const crm = (await get('crm')) || {};
-    const blokadaCf = (await get('csfloatBlokada')) || 0;
-    if (Date.now() < blokadaCf) await log('CSFloat wstrzymany po 429 do ' + new Date(blokadaCf).toLocaleTimeString('pl-PL'));
     let sprawdzone = 0, wyslane = 0;
     for (const k of kandydaci) {
-      if (sprawdzone >= CFG.maxLive || Date.now() < blokadaCf) break;
+      if (sprawdzone >= CFG.maxLive || Date.now() < ((await get('csfloatBlokada')) || 0)) break;
       const stary = crm[k.n];
       if (stary && Date.now() - stary.sprawdzono < CFG.recheckH * 3600e3) continue;
       sprawdzone++;
 
       await czekaj(los(CFG.buffGap));
-      const h = await buff(`/api/market/goods/price_history/buff?game=csgo&goods_id=${k.id}&currency=CNY&days=30`).catch(() => buff(`/api/market/goods/price_history/buff?game=csgo&goods_id=${k.id}&currency=CNY&days=7`));
+      const h = await buff(`/api/market/goods/price_history/buff?game=csgo&goods_id=${k.id}&currency=CNY&days=30`);
       const w = analizaWykresu(h.price_history || [], k.buffCny);
 
       await czekaj(los(CFG.csfloatGap));
       let cfLow;
       try { cfLow = await csfloatNajtanszy(k.n); }
       catch (e) {
-        if (e.message === 'CSFLOAT_429') {
-          await set({ csfloatBlokada: Date.now() + CFG.csfloatBackoffMin * 60e3 });
-          await log('CSFloat 429: przerywam zapytania do CSFloat na 3 h');
-          break;
-        }
+        if (e.message === 'CSFLOAT_429') { await log('CSFloat 429: przerywam do odnowienia limitu'); break; }
         throw e;
       }
       if (!cfLow) continue;
@@ -147,12 +159,12 @@ async function skan() {
         ...(stary || { status: 'nowy', notatka: '', dodano: Date.now() }),
         n: k.n, id: k.id, listingi: k.listingi, cfUsd: cfLow,
         buffUsd: k.buffCny / cny, medianaUsd: w.mediana ? w.mediana / cny : null,
-        skok: w.skok, zysk, sprawdzono: Date.now()
+        skok: w.skok, ruch: w.ruch, zysk, sprawdzono: Date.now()
       };
       const wyslac = zysk >= CFG.minProfit && wpis.status !== 'odrzucony' &&
         (!stary?.wyslano || Date.now() - stary.wyslano > CFG.resendH * 3600e3 || zysk - (stary.zyskWyslany || 0) >= 0.03);
       if (wyslac) {
-        await discord(`**+${(zysk * 100).toFixed(1)}%** [${k.n}](${linkCsfloat(k.n)}) · CSFloat $${cfLow.toFixed(2)} → Buff $${(k.buffCny / cny).toFixed(2)} · ${k.listingi} ofert na Buff` + (w.skok ? ' · ⚠️ skok ceny na Buff, liczone z mediany' : ''));
+        await discord(`**+${(zysk * 100).toFixed(1)}%** [${k.n}](${linkCsfloat(k.n)}) · CSFloat $${cfLow.toFixed(2)} → Buff $${(k.buffCny / cny).toFixed(2)} · ${k.listingi} ofert na Buff` + (w.skok ? ` · ⚠️ nienaturalny ruch ceny na Buff (3 dni vs wcześniej ${w.ruch >= 0 ? '+' : ''}${(w.ruch * 100).toFixed(0)}%), zysk liczony ostrożnie` : ''));
         wpis.wyslano = Date.now(); wpis.zyskWyslany = zysk; wyslane++;
       }
       crm[k.n] = wpis;
@@ -168,7 +180,7 @@ async function skan() {
     } else await log('błąd: ' + e.message);
   } finally {
     trwa = false;
-    planuj();
+    planuj(za);
   }
 }
 
