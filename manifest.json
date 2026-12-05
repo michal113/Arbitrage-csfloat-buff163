@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "CRM arbitraż CSFloat → Buff163",
+  "version": "1.0",
+  "description": "Co 2,5-3,5 h szuka płynnych skinów tańszych na CSFloat niż na Buff163 i wysyła okazje na Discorda. Tylko czytanie.",
+  "permissions": ["alarms", "storage"],
+  "host_permissions": [
+    "https://buff.163.com/*",
+    "https://csfloat.com/*",
+    "https://prices.csgotrader.app/*",
+    "https://discord.com/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "CRM arbitraż" }
+}

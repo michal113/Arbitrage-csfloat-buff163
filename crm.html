@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>CRM arbitraż CSFloat → Buff</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; color: #1d1d1f; background: #fafafa; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .info { color: #555; margin-bottom: 16px; }
+  table { border-collapse: collapse; width: 100%; background: #fff; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid #eee; text-align: left; white-space: nowrap; }
+  th { position: sticky; top: 0; background: #f2f2f2; font-weight: 600; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .plus { color: #0a7a2f; font-weight: 600; }
+  .minus { color: #999; }
+  tr.odrzucony td { opacity: .45; }
+  input.notatka { width: 220px; }
+  button { padding: 6px 12px; cursor: pointer; }
+  details { margin-top: 20px; }
+  pre { background: #fff; padding: 8px; max-height: 300px; overflow: auto; }
+  .row { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<h1>CRM arbitraż: kupno CSFloat → sprzedaż Buff163</h1>
+<div class="info" id="stan"></div>
+<div class="row">
+  <button id="skanuj">Skanuj teraz</button>
+  <label><input type="checkbox" id="ukryj" checked> ukryj odrzucone i poniżej progu</label>
+</div>
+<table>
+  <thead><tr><th>Przedmiot</th><th>Zysk netto</th><th>CSFloat</th><th>Buff teraz</th><th>Buff mediana</th><th>Ofert Buff</th><th>Skok</th><th>Sprawdzono</th><th>Status</th><th>Notatka</th></tr></thead>
+  <tbody id="lista"></tbody>
+</table>
+<details>
+  <summary>Ustawienia i log</summary>
+  <div class="row" style="margin-top:12px">
+    <label>Webhook Discorda (#arbitraż): <input id="webhook" size="60" placeholder="https://discord.com/api/webhooks/..."></label>
+    <button id="zapisz">Zapisz</button>
+  </div>
+  <pre id="log"></pre>
+</details>
+<script src="crm.js"></script>
+</body>
+</html>
