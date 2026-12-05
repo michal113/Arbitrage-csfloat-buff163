@@ -13,7 +13,7 @@ const CFG = {
   recheckH: 6,          // nie sprawdzaj ponownie tego samego wcześniej niż po 6 h
   resendH: 24,          // ten sam przedmiot na Discorda najwyżej raz na 24 h (chyba że zysk +3 pp)
   everyMin: [150, 210],
-  buffGap: [3000, 6000],      // przerwy między zapytaniami do Buff
+  buffGap: [8000, 13000],     // przerwy między zapytaniami do Buff (przy 3-6 s Buff blokował po ok. 100 stronach)
   csfloatGap: [15000, 30000], // przerwy między zapytaniami do CSFloat (ochrona przed banem)
   csfloatBackoffMin: 180,     // po 429 bez nagłówka resetu: żadnych zapytań do CSFloat przez 3 h
   csfloatZapas: 50            // gdy limit CSFloat spadnie poniżej 50, czekam do jego odnowienia
@@ -52,11 +52,20 @@ async function discord(content) {
   log('Discord nie przyjął wiadomości');
 }
 
-async function buff(path) {
+// Po „访问频率过高” (zbyt częste zapytania) czekam 2-3 min i ponawiam, najwyżej 3 razy.
+async function buff(path, proba = 0) {
   const r = await fetch('https://buff.163.com' + path, { credentials: 'include' });
   const j = await r.json().catch(() => ({}));
   if (j.code === 'Login Required' || r.status === 401) throw new Error('BUFF_LOGIN');
-  if (j.code !== 'OK') throw new Error('Buff: ' + (j.code || r.status) + ' ' + (j.error || j.msg || ''));
+  if (j.code !== 'OK') {
+    const opis = (j.code || r.status) + ' ' + (j.error || j.msg || '');
+    if ((/频率|frequen/i.test(opis) || r.status === 429) && proba < 3) {
+      await log('Buff: zbyt częste zapytania, czekam 2-3 min');
+      await czekaj(los([120000, 180000]));
+      return buff(path, proba + 1);
+    }
+    throw new Error('Buff: ' + opis);
+  }
   return j.data;
 }
 
@@ -190,6 +199,8 @@ chrome.runtime.onStartup.addListener(() => planuj(los([2, 4])));
 chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: 'crm.html' }));
 // Podgląd stanu dla Claude ze strony buff.163.com (Edge nie daje otworzyć crm.html z zewnątrz). Bez webhooka.
 chrome.runtime.onMessageExternal.addListener((m, _, odp) => {
+  if (m === 'przeladuj') return void chrome.runtime.reload(); // wczytuje nowy kod z dysku
+  if (m === 'skan') { odp(trwa ? 'już trwa' : 'start'); if (!trwa) skan(); return; }
   if (m !== 'stan') return;
   chrome.storage.local.get(['logi', 'ostatni', 'crm', 'nastepny', 'csfloatBlokada']).then(o => odp({ ...o, trwa }));
   return true;
