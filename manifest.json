@@ -11,5 +11,6 @@
     "https://discord.com/*"
   ],
   "background": { "service_worker": "background.js" },
+  "externally_connectable": { "matches": ["https://buff.163.com/*"] },
   "action": { "default_title": "CRM arbitraż" }
 }

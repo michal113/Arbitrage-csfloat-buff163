@@ -188,6 +188,12 @@ chrome.alarms.onAlarm.addListener(a => { if (a.name === 'skan') skan(); });
 chrome.runtime.onInstalled.addListener(() => planuj(los([2, 4])));
 chrome.runtime.onStartup.addListener(() => planuj(los([2, 4])));
 chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: 'crm.html' }));
+// Podgląd stanu dla Claude ze strony buff.163.com (Edge nie daje otworzyć crm.html z zewnątrz). Bez webhooka.
+chrome.runtime.onMessageExternal.addListener((m, _, odp) => {
+  if (m !== 'stan') return;
+  chrome.storage.local.get(['logi', 'ostatni', 'crm', 'nastepny', 'csfloatBlokada']).then(o => odp({ ...o, trwa }));
+  return true;
+});
 chrome.runtime.onMessage.addListener((m, _, odp) => {
   if (m === 'skan') { if (trwa) odp('już trwa'); else { skan(); odp('start'); } }
   if (m === 'trwa') odp(trwa);
