@@ -11,7 +11,8 @@ const CFG = {
   minUsd: 10,           // zasada Michała: tylko przedmioty od $10
   spike: 1.2,           // Buff teraz > 120% mediany z wykresu = podejrzany skok
   maxBuffPages: 150,    // 80 przedmiotów na stronę
-  maxLive: 20,          // ile przedmiotów na skan sprawdzam na żywo (CSFloat + wykres Buff)
+  maxLive: 20,          // ile przedmiotów na skan sprawdzam na CSFloat
+  maxWykresow: 80,      // ile wykresów Buff na skan (odrzuty bez transakcji nie zużywają limitu CSFloat)
   recheckH: 6,          // nie sprawdzaj ponownie tego samego wcześniej niż po 6 h
   resendH: 24,          // ten sam przedmiot na Discorda najwyżej raz na 24 h (chyba że zysk +3 pp)
   everyMin: [150, 210],
@@ -149,12 +150,12 @@ async function skan() {
 
     // 2. Na żywo: wykres Buff + najtańsza oferta CSFloat, tylko kilkanaście sztuk, powoli.
     const crm = (await get('crm')) || {};
-    let sprawdzone = 0, wyslane = 0;
+    let sprawdzone = 0, wyslane = 0, wykresy = 0;
     for (const k of kandydaci) {
-      if (sprawdzone >= CFG.maxLive || Date.now() < ((await get('csfloatBlokada')) || 0)) break;
+      if (sprawdzone >= CFG.maxLive || wykresy >= CFG.maxWykresow || Date.now() < ((await get('csfloatBlokada')) || 0)) break;
       const stary = crm[k.n];
       if (stary && Date.now() - stary.sprawdzono < CFG.recheckH * 3600e3) continue;
-      sprawdzone++;
+      wykresy++;
 
       await czekaj(los(CFG.buffGap));
       const h = await buff(`/api/market/goods/price_history/buff?game=csgo&goods_id=${k.id}&currency=CNY&days=30`);
@@ -164,6 +165,7 @@ async function skan() {
         await set({ crm });
         continue; // bez zapytania do CSFloat
       }
+      sprawdzone++;
 
       await czekaj(los(CFG.csfloatGap));
       let cfLow;
