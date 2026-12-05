@@ -5,6 +5,8 @@
 const CFG = {
   minListings: 20,      // płynność: ofert sprzedaży na Buff
   minProfit: 0.05,      // zysk netto po opłacie Buff
+  maxProfit: 0.5,       // powyżej 50% to prawie zawsze błąd danych (martwe naklejki), nie okazja
+  minPunkty: 10,        // wykres Buff musi mieć min. 10 punktów z 30 dni (realne transakcje), inaczej nie wysyłam
   buffFee: 0.025,       // opłata sprzedawcy Buff
   minUsd: 1,            // najtańsza oferta CSFloat od $1
   spike: 1.2,           // Buff teraz > 120% mediany z wykresu = podejrzany skok
@@ -117,10 +119,12 @@ async function skan() {
     const cny = fx.CNY;
     if (!cny) throw new Error('brak kursu CNY');
 
-    // 1. Płynność z Buff: przedmioty od najwięcej ofert, aż do progu.
-    const kandydaci = [];
-    let strony = 0, plynnych = 0;
-    for (let p = 1; p <= CFG.maxBuffPages; p++) {
+    // 1. Płynność z Buff: przedmioty od najwięcej ofert, aż do progu. Wynik ważny 2 h (restart Edge go nie powtarza).
+    const cache = (await get('przeglad')) || {};
+    const swiezy = Date.now() - (cache.kiedy || 0) < 2 * 3600e3;
+    const kandydaci = swiezy ? cache.kandydaci : [];
+    let strony = 0, plynnych = swiezy ? cache.plynnych : 0;
+    for (let p = 1; !swiezy && p <= CFG.maxBuffPages; p++) {
       const d = await buff(`/api/market/goods?game=csgo&page_num=${p}&page_size=80&sort_by=sell_num.desc&min_price=${(CFG.minUsd * cny).toFixed(2)}`);
       strony = p;
       let koniec = !d.items?.length || p >= d.total_page;
@@ -133,12 +137,14 @@ async function skan() {
         const buffUsd = +it.sell_min_price / cny;
         if (!cfUsd || cfUsd < CFG.minUsd || !buffUsd) continue;
         const est = buffUsd * (1 - CFG.buffFee) / cfUsd - 1;
-        if (est >= CFG.minProfit) kandydaci.push({ n, id: it.id, listingi: it.sell_num, buffCny: +it.sell_min_price, cfUsd, est });
+        if (est >= CFG.minProfit && est <= CFG.maxProfit) kandydaci.push({ n, id: it.id, listingi: it.sell_num, buffCny: +it.sell_min_price, cfUsd, est });
       }
       if (koniec) break;
       await czekaj(los(CFG.buffGap));
     }
     kandydaci.sort((a, b) => b.est - a.est);
+    if (!swiezy) await set({ przeglad: { kiedy: Date.now(), kandydaci, plynnych } });
+    else await log('Buff: używam przeglądu sprzed ' + Math.round((Date.now() - cache.kiedy) / 60e3) + ' min');
     await log(`Buff: ${strony} stron, ${plynnych} płynnych (≥${CFG.minListings} ofert), ${kandydaci.length} kandydatów ze zrzutu`);
 
     // 2. Na żywo: wykres Buff + najtańsza oferta CSFloat, tylko kilkanaście sztuk, powoli.
@@ -153,6 +159,11 @@ async function skan() {
       await czekaj(los(CFG.buffGap));
       const h = await buff(`/api/market/goods/price_history/buff?game=csgo&goods_id=${k.id}&currency=CNY&days=30`);
       const w = analizaWykresu(h.price_history || [], k.buffCny);
+      if ((h.price_history || []).filter(x => x[1] > 0).length < CFG.minPunkty) {
+        crm[k.n] = { ...(stary || { status: 'odrzucony', notatka: 'mało transakcji na Buff', dodano: Date.now() }), n: k.n, id: k.id, listingi: k.listingi, cfUsd: k.cfUsd, buffUsd: k.buffCny / cny, medianaUsd: null, skok: false, zysk: k.est, sprawdzono: Date.now() };
+        await set({ crm });
+        continue; // bez zapytania do CSFloat
+      }
 
       await czekaj(los(CFG.csfloatGap));
       let cfLow;
@@ -170,7 +181,7 @@ async function skan() {
         buffUsd: k.buffCny / cny, medianaUsd: w.mediana ? w.mediana / cny : null,
         skok: w.skok, ruch: w.ruch, zysk, sprawdzono: Date.now()
       };
-      const wyslac = zysk >= CFG.minProfit && wpis.status !== 'odrzucony' &&
+      const wyslac = zysk >= CFG.minProfit && zysk <= CFG.maxProfit && wpis.status !== 'odrzucony' &&
         (!stary?.wyslano || Date.now() - stary.wyslano > CFG.resendH * 3600e3 || zysk - (stary.zyskWyslany || 0) >= 0.03);
       if (wyslac) {
         await discord(`**+${(zysk * 100).toFixed(1)}%** [${k.n}](${linkCsfloat(k.n)}) · CSFloat $${cfLow.toFixed(2)} → Buff $${(k.buffCny / cny).toFixed(2)} · ${k.listingi} ofert na Buff` + (w.skok ? ` · ⚠️ nienaturalny ruch ceny na Buff (3 dni vs wcześniej ${w.ruch >= 0 ? '+' : ''}${(w.ruch * 100).toFixed(0)}%), zysk liczony ostrożnie` : ''));
